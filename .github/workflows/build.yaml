@@ -14,31 +14,35 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Auto-detect project root (picks newest ZIP automatically)
+      - name: Locate project or extract JarvisEva-v6-Final.zip
         id: locate
         run: |
           set -e
-          SETTINGS_FILE=$(find . -maxdepth 4 -name "settings.gradle.kts" -not -path "*/.*/*" | head -n 1 || true)
-
-          if [ -z "$SETTINGS_FILE" ]; then
+          SETTINGS_FILE=""
+          if [ -f "JarvisEva-v6-Final.zip" ]; then
+            ZIP_FILE="JarvisEva-v6-Final.zip"
+          else
             ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | sort -V | tail -n 1 || true)
-            if [ -n "$ZIP_FILE" ]; then
-              echo "Selected newest ZIP archive: $ZIP_FILE — extracting..."
-              rm -rf _extracted_project
-              mkdir -p _extracted_project
-              unzip -qo "$ZIP_FILE" -d _extracted_project
-              SETTINGS_FILE=$(find _extracted_project -maxdepth 4 -name "settings.gradle.kts" | head -n 1 || true)
-            fi
+          fi
+
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Extracting ZIP archive: $ZIP_FILE"
+            rm -rf _extracted_project
+            mkdir -p _extracted_project
+            unzip -qo "$ZIP_FILE" -d _extracted_project
+            SETTINGS_FILE=$(find _extracted_project -maxdepth 4 -name "settings.gradle.kts" | head -n 1 || true)
+          else
+            SETTINGS_FILE=$(find . -maxdepth 4 -name "settings.gradle.kts" -not -path "*/.*/*" | head -n 1 || true)
           fi
 
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: settings.gradle.kts not found in repository!"
+            echo "ERROR: settings.gradle.kts not found!"
             ls -la
             exit 1
           fi
 
           PROJ_DIR=$(dirname "$SETTINGS_FILE")
-          echo "Detected Android project directory: $PROJ_DIR"
+          echo "Using project directory: $PROJ_DIR"
           echo "dir=$PROJ_DIR" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
@@ -54,12 +58,10 @@ jobs:
           ASSETS_MODEL_DIR="$PROJ_DIR/app/src/main/assets/model-ru"
           rm -rf "$ASSETS_MODEL_DIR"
           mkdir -p "$ASSETS_MODEL_DIR"
-          echo "Downloading vosk-model-small-ru-0.22..."
-          curl -L --retry 5 --retry-delay 5 --fail -o /tmp/vosk-model-small-ru-0.22.zip \
-            "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
+          curl -L --retry 5 --retry-delay 5 --fail -o /tmp/vosk-model-small-ru-0.22.zip "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
           unzip -q /tmp/vosk-model-small-ru-0.22.zip -d /tmp/vosk_unpack
           cp -r /tmp/vosk_unpack/vosk-model-small-ru-0.22/* "$ASSETS_MODEL_DIR/"
-          echo "vosk-model-small-ru-0.22-v5-fix" > "$ASSETS_MODEL_DIR/uuid"
+          echo "vosk-model-small-ru-0.22-v6" > "$ASSETS_MODEL_DIR/uuid"
           rm -rf /tmp/vosk_unpack /tmp/vosk-model-small-ru-0.22.zip
           du -sh "$ASSETS_MODEL_DIR"
 
@@ -77,23 +79,22 @@ jobs:
           fi
           gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Verify APK Signature & Prepare Artifact
+      - name: Verify Signature & Prepare APK
         run: |
           set -e
           PROJ_DIR="${{ steps.locate.outputs.dir }}"
           mkdir -p release_apk
-          APK_SRC="$PROJ_DIR/app/build/outputs/apk/release/app-release.apk"
-          cp "$APK_SRC" release_apk/JarvisEva-v5-Signed.apk
-          ls -lh release_apk/JarvisEva-v5-Signed.apk
+          cp "$PROJ_DIR/app/build/outputs/apk/release/app-release.apk" release_apk/JarvisEva-v6.apk
+          ls -lh release_apk/JarvisEva-v6.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --verbose release_apk/JarvisEva-v5-Signed.apk
+            "$APKSIGNER" verify --verbose release_apk/JarvisEva-v6.apk
           fi
 
       - name: Upload Signed APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JarvisEva-v5-Signed-APK
-          path: release_apk/JarvisEva-v5-Signed.apk
+          name: JarvisEva-v6-APK
+          path: release_apk/JarvisEva-v6.apk
           retention-days: 30
           
