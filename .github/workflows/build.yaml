@@ -14,19 +14,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Locate project or extract JarvisEva-v6-Final.zip
+      - name: Auto-detect project root (extracts JarvisEvaAssistant-v4-Pro.zip)
         id: locate
         run: |
           set -e
           SETTINGS_FILE=""
-          if [ -f "JarvisEva-v6-Final.zip" ]; then
-            ZIP_FILE="JarvisEva-v6-Final.zip"
+          if [ -f "JarvisEvaAssistant-v4-Pro.zip" ]; then
+            ZIP_FILE="JarvisEvaAssistant-v4-Pro.zip"
           else
             ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | sort -V | tail -n 1 || true)
           fi
 
           if [ -n "$ZIP_FILE" ]; then
-            echo "Extracting ZIP archive: $ZIP_FILE"
+            echo "Found uploaded ZIP archive: $ZIP_FILE — extracting automatically..."
             rm -rf _extracted_project
             mkdir -p _extracted_project
             unzip -qo "$ZIP_FILE" -d _extracted_project
@@ -36,13 +36,13 @@ jobs:
           fi
 
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: settings.gradle.kts not found!"
+            echo "ERROR: settings.gradle.kts not found in repository!"
             ls -la
             exit 1
           fi
 
           PROJ_DIR=$(dirname "$SETTINGS_FILE")
-          echo "Using project directory: $PROJ_DIR"
+          echo "Detected Android project directory: $PROJ_DIR"
           echo "dir=$PROJ_DIR" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
@@ -58,10 +58,11 @@ jobs:
           ASSETS_MODEL_DIR="$PROJ_DIR/app/src/main/assets/model-ru"
           rm -rf "$ASSETS_MODEL_DIR"
           mkdir -p "$ASSETS_MODEL_DIR"
+          echo "Downloading vosk-model-small-ru-0.22..."
           curl -L --retry 5 --retry-delay 5 --fail -o /tmp/vosk-model-small-ru-0.22.zip "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
           unzip -q /tmp/vosk-model-small-ru-0.22.zip -d /tmp/vosk_unpack
           cp -r /tmp/vosk_unpack/vosk-model-small-ru-0.22/* "$ASSETS_MODEL_DIR/"
-          echo "vosk-model-small-ru-0.22-v6" > "$ASSETS_MODEL_DIR/uuid"
+          echo "vosk-model-small-ru-0.22-v4pro" > "$ASSETS_MODEL_DIR/uuid"
           rm -rf /tmp/vosk_unpack /tmp/vosk-model-small-ru-0.22.zip
           du -sh "$ASSETS_MODEL_DIR"
 
@@ -70,31 +71,27 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Signed Release APK
+      - name: Build Debug APK
         working-directory: ${{ steps.locate.outputs.dir }}
         run: |
           set -e
           if [ -n "$ANDROID_HOME" ]; then
             echo "sdk.dir=$ANDROID_HOME" > local.properties
           fi
-          gradle assembleRelease --no-daemon --stacktrace
+          gradle assembleDebug --no-daemon --stacktrace
 
-      - name: Verify Signature & Prepare APK
+      - name: Prepare APK Artifact
         run: |
           set -e
           PROJ_DIR="${{ steps.locate.outputs.dir }}"
           mkdir -p release_apk
-          cp "$PROJ_DIR/app/build/outputs/apk/release/app-release.apk" release_apk/JarvisEva-v6.apk
-          ls -lh release_apk/JarvisEva-v6.apk
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" 2>/dev/null | sort -V | tail -n 1 || true)
-          if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --verbose release_apk/JarvisEva-v6.apk
-          fi
+          cp "$PROJ_DIR/app/build/outputs/apk/debug/app-debug.apk" release_apk/JarvisEva-Assistant-v4-Pro.apk
+          ls -lh release_apk/JarvisEva-Assistant-v4-Pro.apk
 
-      - name: Upload Signed APK Artifact
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JarvisEva-v6-APK
-          path: release_apk/JarvisEva-v6.apk
+          name: JarvisEva-Assistant-v4-Pro-APK
+          path: release_apk/JarvisEva-Assistant-v4-Pro.apk
           retention-days: 30
           
