@@ -21,7 +21,7 @@ jobs:
           SETTINGS_FILE=$(find . -maxdepth 4 -name "settings.gradle.kts" -not -path "*/.*/*" | head -n 1 || true)
 
           if [ -z "$SETTINGS_FILE" ]; then
-            ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1 || true)
+            ZIP_FILE=$(ls -t *.zip 2>/dev/null | head -n 1 || find . -maxdepth 2 -name "*.zip" | head -n 1 || true)
             if [ -n "$ZIP_FILE" ]; then
               echo "Found uploaded ZIP archive: $ZIP_FILE — extracting automatically..."
               mkdir -p _extracted_project
@@ -32,7 +32,6 @@ jobs:
 
           if [ -z "$SETTINGS_FILE" ]; then
             echo "ERROR: settings.gradle.kts not found in repository!"
-            echo "Repository contents:"
             ls -la
             exit 1
           fi
@@ -40,7 +39,6 @@ jobs:
           PROJ_DIR=$(dirname "$SETTINGS_FILE")
           echo "Detected Android project directory: $PROJ_DIR"
           echo "dir=$PROJ_DIR" >> "$GITHUB_OUTPUT"
-          ls -la "$PROJ_DIR"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -53,13 +51,14 @@ jobs:
           set -e
           PROJ_DIR="${{ steps.locate.outputs.dir }}"
           ASSETS_MODEL_DIR="$PROJ_DIR/app/src/main/assets/model-ru"
+          rm -rf "$ASSETS_MODEL_DIR"
           mkdir -p "$ASSETS_MODEL_DIR"
           echo "Downloading vosk-model-small-ru-0.22..."
           curl -L --retry 5 --retry-delay 5 --fail -o /tmp/vosk-model-small-ru-0.22.zip \
             "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
           unzip -q /tmp/vosk-model-small-ru-0.22.zip -d /tmp/vosk_unpack
           cp -r /tmp/vosk_unpack/vosk-model-small-ru-0.22/* "$ASSETS_MODEL_DIR/"
-          echo "vosk-model-small-ru-0.22" > "$ASSETS_MODEL_DIR/uuid"
+          echo "vosk-model-small-ru-0.22-v3" > "$ASSETS_MODEL_DIR/uuid"
           rm -rf /tmp/vosk_unpack /tmp/vosk-model-small-ru-0.22.zip
           du -sh "$ASSETS_MODEL_DIR"
 
@@ -82,13 +81,13 @@ jobs:
           set -e
           PROJ_DIR="${{ steps.locate.outputs.dir }}"
           mkdir -p release_apk
-          cp "$PROJ_DIR/app/build/outputs/apk/debug/app-debug.apk" release_apk/JarvisEva-Assistant.apk
-          ls -lh release_apk/JarvisEva-Assistant.apk
+          cp "$PROJ_DIR/app/build/outputs/apk/debug/app-debug.apk" release_apk/JarvisEva-Assistant-v3.apk
+          ls -lh release_apk/JarvisEva-Assistant-v3.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JarvisEva-Assistant-APK
-          path: release_apk/JarvisEva-Assistant.apk
+          name: JarvisEva-Assistant-v3-APK
+          path: release_apk/JarvisEva-Assistant-v3.apk
           retention-days: 30
           
