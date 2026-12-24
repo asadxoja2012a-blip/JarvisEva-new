@@ -14,23 +14,54 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Auto-detect project root (supports direct ZIP upload or subfolder)
+        id: locate
+        run: |
+          set -e
+          SETTINGS_FILE=$(find . -maxdepth 4 -name "settings.gradle.kts" -not -path "*/.*/*" | head -n 1 || true)
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1 || true)
+            if [ -n "$ZIP_FILE" ]; then
+              echo "Found uploaded ZIP archive: $ZIP_FILE — extracting automatically..."
+              mkdir -p _extracted_project
+              unzip -qo "$ZIP_FILE" -d _extracted_project
+              SETTINGS_FILE=$(find _extracted_project -maxdepth 4 -name "settings.gradle.kts" | head -n 1 || true)
+            fi
+          fi
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: settings.gradle.kts not found in repository!"
+            echo "Repository contents:"
+            ls -la
+            exit 1
+          fi
+
+          PROJ_DIR=$(dirname "$SETTINGS_FILE")
+          echo "Detected Android project directory: $PROJ_DIR"
+          echo "dir=$PROJ_DIR" >> "$GITHUB_OUTPUT"
+          ls -la "$PROJ_DIR"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Download Russian Vosk Offline Speech Model
+      - name: Download Russian Vosk Offline Speech Model (~45 MB)
         run: |
-          mkdir -p app/src/main/assets/model-ru
+          set -e
+          PROJ_DIR="${{ steps.locate.outputs.dir }}"
+          ASSETS_MODEL_DIR="$PROJ_DIR/app/src/main/assets/model-ru"
+          mkdir -p "$ASSETS_MODEL_DIR"
           echo "Downloading vosk-model-small-ru-0.22..."
           curl -L --retry 5 --retry-delay 5 --fail -o /tmp/vosk-model-small-ru-0.22.zip \
             "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
           unzip -q /tmp/vosk-model-small-ru-0.22.zip -d /tmp/vosk_unpack
-          cp -r /tmp/vosk_unpack/vosk-model-small-ru-0.22/* app/src/main/assets/model-ru/
-          echo "vosk-model-small-ru-0.22" > app/src/main/assets/model-ru/uuid
+          cp -r /tmp/vosk_unpack/vosk-model-small-ru-0.22/* "$ASSETS_MODEL_DIR/"
+          echo "vosk-model-small-ru-0.22" > "$ASSETS_MODEL_DIR/uuid"
           rm -rf /tmp/vosk_unpack /tmp/vosk-model-small-ru-0.22.zip
-          ls -la app/src/main/assets/model-ru
+          du -sh "$ASSETS_MODEL_DIR"
 
       - name: Setup Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
@@ -38,12 +69,20 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        working-directory: ${{ steps.locate.outputs.dir }}
+        run: |
+          set -e
+          if [ -n "$ANDROID_HOME" ]; then
+            echo "sdk.dir=$ANDROID_HOME" > local.properties
+          fi
+          gradle assembleDebug --no-daemon --stacktrace
 
       - name: Prepare APK Artifact
         run: |
+          set -e
+          PROJ_DIR="${{ steps.locate.outputs.dir }}"
           mkdir -p release_apk
-          cp app/build/outputs/apk/debug/app-debug.apk release_apk/JarvisEva-Assistant.apk
+          cp "$PROJ_DIR/app/build/outputs/apk/debug/app-debug.apk" release_apk/JarvisEva-Assistant.apk
           ls -lh release_apk/JarvisEva-Assistant.apk
 
       - name: Upload APK Artifact
